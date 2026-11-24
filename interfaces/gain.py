@@ -45,7 +45,7 @@ class AnalysisGainInterface(QWidget, Ui_AnalysisGainInterface):
         self.thetaComboBox.setDisabled(is_checked)
 
     def refresh_comboboxes(self):
-        """当文件加载后，更新下拉列表并启用按钮"""
+        """当文件加载后，更新下拉列表、极化选项并启用按钮"""
         if self.processor.phi is not None:
             self.phiComboBox.clear()
             self.phiComboBox.addItems([str(a) for a in self.processor.phi])
@@ -54,6 +54,34 @@ class AnalysisGainInterface(QWidget, Ui_AnalysisGainInterface):
 
             # 启用绘制按钮
             self.plotButton.setEnabled(True)
+        self.apply_polar_options()
+
+    def apply_polar_options(self):
+        """按文件中的 polar 标签禁用未测量的极化；单极化时总增益也不可用"""
+        has_h = self.processor.has_polar("H")
+        has_v = self.processor.has_polar("V")
+
+        self.checkBoxHori.setEnabled(has_h)
+        self.checkBoxVert.setEnabled(has_v)
+        self.checkBoxTotal.setEnabled(self.processor.supports_total)
+        self.checkBoxHori.setToolTip("" if has_h else "该文件未测量水平极化")
+        self.checkBoxVert.setToolTip("" if has_v else "该文件未测量垂直极化")
+        self.checkBoxTotal.setToolTip(
+            ""
+            if self.processor.supports_total
+            else "该文件只测量了一种极化，无法计算总增益"
+        )
+
+        if self.processor.supports_total:
+            # 双极化：保持默认只看总增益
+            self.checkBoxHori.setChecked(False)
+            self.checkBoxVert.setChecked(False)
+            self.checkBoxTotal.setChecked(True)
+        else:
+            # 单极化：只勾选存在数据的那一种
+            self.checkBoxHori.setChecked(has_h)
+            self.checkBoxVert.setChecked(has_v)
+            self.checkBoxTotal.setChecked(False)
 
     def update_plot(self):
         if self.processor.data_mea_amp is None:
@@ -78,13 +106,18 @@ class AnalysisGainInterface(QWidget, Ui_AnalysisGainInterface):
         # 读取设置中的线条颜色
         horizontal_color, vertical_color, total_color = plot_line_colors()
 
+        # 极化层索引由文件中的 polar 标签决定，未测量的极化为 None
+        amp = self.processor.data_mea_amp
+        h_axis = self.processor.polar_index.get("H")
+        v_axis = self.processor.polar_index.get("V")
+
         # 1. 绘制水平极化 (Horizontal/Theta)
-        if self.checkBoxHori.isChecked():
+        if self.checkBoxHori.isChecked() and h_axis is not None:
             if is_max:
                 # data_mea_amp shape: [antenna, polar, freq, theta, phi]
-                gain_h = np.max(self.processor.data_mea_amp[0, 0, :, :, :], axis=(1, 2))
+                gain_h = np.max(amp[0, h_axis, :, :, :], axis=(1, 2))
             else:
-                gain_h = self.processor.data_mea_amp[0, 0, :, theta_idx, phi_idx]
+                gain_h = amp[0, h_axis, :, theta_idx, phi_idx]
             self.ax.plot(
                 freqs,
                 gain_h,
@@ -95,11 +128,11 @@ class AnalysisGainInterface(QWidget, Ui_AnalysisGainInterface):
             has_plot = True
 
         # 2. 绘制垂直极化 (Vertical/Phi)
-        if self.checkBoxVert.isChecked():
+        if self.checkBoxVert.isChecked() and v_axis is not None:
             if is_max:
-                gain_v = np.max(self.processor.data_mea_amp[0, 1, :, :, :], axis=(1, 2))
+                gain_v = np.max(amp[0, v_axis, :, :, :], axis=(1, 2))
             else:
-                gain_v = self.processor.data_mea_amp[0, 1, :, theta_idx, phi_idx]
+                gain_v = amp[0, v_axis, :, theta_idx, phi_idx]
             self.ax.plot(
                 freqs,
                 gain_v,
@@ -110,17 +143,21 @@ class AnalysisGainInterface(QWidget, Ui_AnalysisGainInterface):
             )
             has_plot = True
 
-        # 3. 绘制总增益 (Total Gain)
-        if self.checkBoxTotal.isChecked():
+        # 3. 绘制总增益 (Total Gain)，需要水平与垂直极化都存在
+        if (
+            self.checkBoxTotal.isChecked()
+            and h_axis is not None
+            and v_axis is not None
+        ):
             # 自动计算 Total = 10*log10(10^(H/10) + 10^(V/10))
             if is_max:
-                h_db = self.processor.data_mea_amp[0, 0, :, :, :]
-                v_db = self.processor.data_mea_amp[0, 1, :, :, :]
+                h_db = amp[0, h_axis, :, :, :]
+                v_db = amp[0, v_axis, :, :, :]
                 gain_all_dirs = 10 * np.log10(10 ** (h_db / 10) + 10 ** (v_db / 10))
                 gain_total = np.max(gain_all_dirs, axis=(1, 2))
             else:
-                h_db = self.processor.data_mea_amp[0, 0, :, theta_idx, phi_idx]
-                v_db = self.processor.data_mea_amp[0, 1, :, theta_idx, phi_idx]
+                h_db = amp[0, h_axis, :, theta_idx, phi_idx]
+                v_db = amp[0, v_axis, :, theta_idx, phi_idx]
                 gain_total = 10 * np.log10(10 ** (h_db / 10) + 10 ** (v_db / 10))
 
             self.ax.plot(
@@ -200,31 +237,40 @@ class AnalysisGainInterface(QWidget, Ui_AnalysisGainInterface):
 
         data_dict = {"Frequency(MHz)": freqs}
 
-        if self.checkBoxHori.isChecked():
+        # 极化层索引由文件中的 polar 标签决定，未测量的极化为 None
+        amp = self.processor.data_mea_amp
+        h_axis = self.processor.polar_index.get("H")
+        v_axis = self.processor.polar_index.get("V")
+
+        if self.checkBoxHori.isChecked() and h_axis is not None:
             if is_max:
-                gain_h = np.max(self.processor.data_mea_amp[0, 0, :, :, :], axis=(1, 2))
+                gain_h = np.max(amp[0, h_axis, :, :, :], axis=(1, 2))
             else:
-                gain_h = self.processor.data_mea_amp[0, 0, :, theta_idx, phi_idx]
+                gain_h = amp[0, h_axis, :, theta_idx, phi_idx]
             data_dict["RealizedGainHorizontal(dBi)"] = gain_h
             default_name += "_H"
 
-        if self.checkBoxVert.isChecked():
+        if self.checkBoxVert.isChecked() and v_axis is not None:
             if is_max:
-                gain_v = np.max(self.processor.data_mea_amp[0, 1, :, :, :], axis=(1, 2))
+                gain_v = np.max(amp[0, v_axis, :, :, :], axis=(1, 2))
             else:
-                gain_v = self.processor.data_mea_amp[0, 1, :, theta_idx, phi_idx]
+                gain_v = amp[0, v_axis, :, theta_idx, phi_idx]
             data_dict["RealizedGainVertical(dBi)"] = gain_v
             default_name += "_V"
 
-        if self.checkBoxTotal.isChecked():
+        if (
+            self.checkBoxTotal.isChecked()
+            and h_axis is not None
+            and v_axis is not None
+        ):
             if is_max:
-                h_db = self.processor.data_mea_amp[0, 0, :, :, :]
-                v_db = self.processor.data_mea_amp[0, 1, :, :, :]
+                h_db = amp[0, h_axis, :, :, :]
+                v_db = amp[0, v_axis, :, :, :]
                 gain_all_dirs = 10 * np.log10(10 ** (h_db / 10) + 10 ** (v_db / 10))
                 gain_total = np.max(gain_all_dirs, axis=(1, 2))
             else:
-                h_db = self.processor.data_mea_amp[0, 0, :, theta_idx, phi_idx]
-                v_db = self.processor.data_mea_amp[0, 1, :, theta_idx, phi_idx]
+                h_db = amp[0, h_axis, :, theta_idx, phi_idx]
+                v_db = amp[0, v_axis, :, theta_idx, phi_idx]
                 gain_total = 10 * np.log10(10 ** (h_db / 10) + 10 ** (v_db / 10))
             data_dict["RealizedGainTotal(dBi)"] = gain_total
             default_name += "_Tot"

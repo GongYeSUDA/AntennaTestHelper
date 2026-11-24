@@ -106,6 +106,7 @@ class PostProcessingInterface(QWidget, Ui_PostProcessingInterface):
             self.s1p_freq,
             self.s1p_gamma2,
             self.checkBoxNoS1P.isChecked(),
+            self.processor.polar_index,
         )
 
     def update_plot(self):
@@ -122,6 +123,8 @@ class PostProcessingInterface(QWidget, Ui_PostProcessingInterface):
 
         if not used_s1p:
             print("提示: 未使用 S1P（按 |Γ|=0 处理）")
+        if not self.processor.supports_total:
+            print("提示: 文件中只测量了一种极化，按单极化数据计算")
 
         self.ax.clear()
         horizontal_color, vertical_color, total_color = plot_line_colors()

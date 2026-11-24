@@ -47,12 +47,38 @@ class Analysis3DPatternInterface(QWidget, Ui_Analysis3DPatternInterface):
         self.plotButton.clicked.connect(self.update_plot)
 
     def refresh_comboboxes(self):
-        """当文件加载后，更新下拉列表并启用按钮"""
+        """当文件加载后，更新下拉列表、极化选项并启用按钮"""
         if self.processor.freq is not None:
             self.freqComboBox.clear()
             self.freqComboBox.addItems([str(f) for f in self.processor.freq])
             # 启用绘制按钮
             self.plotButton.setEnabled(True)
+        self.apply_polar_options()
+
+    def apply_polar_options(self):
+        """按文件中的 polar 标签禁用未测量的极化；单极化时总增益也不可用"""
+        has_h = self.processor.has_polar("H")
+        has_v = self.processor.has_polar("V")
+
+        self.checkBoxHori.setEnabled(has_h)
+        self.checkBoxVert.setEnabled(has_v)
+        self.checkBoxTotal.setEnabled(self.processor.supports_total)
+        self.checkBoxHori.setToolTip("" if has_h else "该文件未测量水平极化")
+        self.checkBoxVert.setToolTip("" if has_v else "该文件未测量垂直极化")
+        self.checkBoxTotal.setToolTip(
+            ""
+            if self.processor.supports_total
+            else "该文件只测量了一种极化，无法计算总增益"
+        )
+
+        # 三个复选框互斥，始终选中一个有数据的选项
+        if self.processor.supports_total:
+            # 双极化：保持默认看总增益
+            self.checkBoxTotal.setChecked(True)
+        elif has_h:
+            self.checkBoxHori.setChecked(True)
+        else:
+            self.checkBoxVert.setChecked(True)
 
     def update_plot(self):
         if self.processor.data_mea_amp is None:
@@ -93,18 +119,25 @@ class Analysis3DPatternInterface(QWidget, Ui_Analysis3DPatternInterface):
 
     def _plot_3d_pattern(self, freq_idx):
         """根据当前选中系列绘制 3D 方向图，数据不满足插值条件时抛出异常"""
+        # 极化层索引由文件中的 polar 标签决定，未测量的极化为 None
+        amp = self.processor.data_mea_amp
+        h_axis = self.processor.polar_index.get("H")
+        v_axis = self.processor.polar_index.get("V")
+
         # 1. 获取原始数据 (theta是行, phi是列)
-        if self.checkBoxHori.isChecked():
-            data = self.processor.data_mea_amp[0, 0, freq_idx, :, :]
+        if self.checkBoxHori.isChecked() and h_axis is not None:
+            data = amp[0, h_axis, freq_idx, :, :]
             label = "RealizedGainHorizontal"
-        elif self.checkBoxVert.isChecked():
-            data = self.processor.data_mea_amp[0, 1, freq_idx, :, :]
+        elif self.checkBoxVert.isChecked() and v_axis is not None:
+            data = amp[0, v_axis, freq_idx, :, :]
             label = "RealizedGainVertical"
-        else:
-            d_h = self.processor.data_mea_amp[0, 0, freq_idx, :, :]
-            d_v = self.processor.data_mea_amp[0, 1, freq_idx, :, :]
+        elif h_axis is not None and v_axis is not None:
+            d_h = amp[0, h_axis, freq_idx, :, :]
+            d_v = amp[0, v_axis, freq_idx, :, :]
             data = 10 * np.log10(10 ** (d_h / 10) + 10 ** (d_v / 10))
             label = "RealizedGainTotal"
+        else:
+            raise ValueError("该文件只测量了一种极化，无法计算总增益")
 
         # 2. 插值处理：创建密集的经纬度网格 (例如 1度一个点)
         theta_orig = self.processor.theta

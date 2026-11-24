@@ -61,18 +61,37 @@ def solid_angle_weights(theta, phi):
 
 
 def compute_metrics(
-    data, theta, phi, freq, s1p_freq=None, s1p_gamma2=None, no_s1p=False
+    data,
+    theta,
+    phi,
+    freq,
+    s1p_freq=None,
+    s1p_gamma2=None,
+    no_s1p=False,
+    polar_index=None,
 ):
     """返回 (freqs, gain_dBi, directivity_dBi, efficiency, used_s1p)。
 
-    data 形状为 [antenna, polar, freq, theta, phi]。
+    data 形状为 [antenna, polar, freq, theta, phi]；polar_index 给出
+    {"H": 层索引, "V": 层索引}，只含文件中实际测量过的极化（单极化文件只有
+    一项），未测量的极化不参与功率求和。
     G_re = max(r), D = 4π·max(r)/Σw·r,
     G = G_re/(1-|Γ|²), η_rad = G/D = Σw·r / (4π(1-|Γ|²))。
     no_s1p 为真时取 |Γ|=0，此时 G=G_re、η=总效率。
     """
-    h = data[0, 0]
-    v = data[0, 1]
-    r = 10 ** (h / 10.0) + 10 ** (v / 10.0)  # 双极化按功率相加
+    if polar_index is None:
+        polar_index = {"H": 0, "V": 1}
+
+    # 双极化按功率相加；单极化文件只有一项
+    r = None
+    for axis in polar_index.values():
+        if axis >= data.shape[1]:
+            continue
+        power = 10 ** (data[0, axis] / 10.0)
+        r = power if r is None else r + power
+    if r is None:
+        raise ValueError("数据中没有可用的极化分量，无法计算后处理指标")
+
     r_max = np.max(r, axis=(1, 2))
     s = np.sum(r * solid_angle_weights(theta, phi)[np.newaxis, :, :], axis=(1, 2))
 

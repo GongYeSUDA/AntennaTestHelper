@@ -58,12 +58,72 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
         self.csvButton.clicked.connect(self.export_csv)
 
     def refresh_comboboxes(self):
-        """当文件加载后，更新下拉列表并启用按钮"""
+        """当文件加载后，更新下拉列表、极化选项并启用按钮"""
         if self.processor.freq is not None:
             self.freqComboBox.clear()
             self.freqComboBox.addItems([str(f) for f in self.processor.freq])
             # 启用绘制按钮
             self.plotButton.setEnabled(True)
+        self.apply_polar_options()
+
+    def apply_polar_options(self):
+        """按文件中的 polar 标签禁用未测量的极化；单极化时总增益也不可用"""
+        has_h = self.processor.has_polar("H")
+        has_v = self.processor.has_polar("V")
+
+        self.checkBoxHori.setEnabled(has_h)
+        self.checkBoxVert.setEnabled(has_v)
+        self.checkBoxTotal.setEnabled(self.processor.supports_total)
+        self.checkBoxHori.setToolTip("" if has_h else "该文件未测量水平极化")
+        self.checkBoxVert.setToolTip("" if has_v else "该文件未测量垂直极化")
+        self.checkBoxTotal.setToolTip(
+            ""
+            if self.processor.supports_total
+            else "该文件只测量了一种极化，无法计算总增益"
+        )
+
+        if self.processor.supports_total:
+            # 双极化：保持默认只看总增益
+            self.checkBoxHori.setChecked(False)
+            self.checkBoxVert.setChecked(False)
+            self.checkBoxTotal.setChecked(True)
+        else:
+            # 单极化：只勾选存在数据的那一种
+            self.checkBoxHori.setChecked(has_h)
+            self.checkBoxVert.setChecked(has_v)
+            self.checkBoxTotal.setChecked(False)
+
+    def _plane_data(self, plane_idx, freq_idx):
+        """取指定切面上的数据，返回 (角度(度), 水平数据, 垂直数据, 标签后缀)。
+
+        数据索引为 [antenna, polar, freq, theta, phi]，极化层由文件中的 polar
+        标签决定，未测量的极化返回 None。切面不存在时抛出 IndexError。
+        """
+        amp = self.processor.data_mea_amp
+        if plane_idx == 0:  # Phi = 0
+            cut_idx = np.where(self.processor.phi == 0)[0][0]
+            angles = self.processor.theta
+            suffix = "(Phi=0)"
+            theta_idx, phi_idx = slice(None), cut_idx
+        elif plane_idx == 1:  # Phi = 90
+            cut_idx = np.where(self.processor.phi == 90)[0][0]
+            angles = self.processor.theta
+            suffix = "(Phi=90)"
+            theta_idx, phi_idx = slice(None), cut_idx
+        else:  # Theta = 90
+            cut_idx = np.where(self.processor.theta == 90)[0][0]
+            angles = self.processor.phi
+            suffix = "(Theta=90)"
+            theta_idx, phi_idx = cut_idx, slice(None)
+
+        def cut(polar_axis):
+            return amp[0, polar_axis, freq_idx, theta_idx, phi_idx]
+
+        h_axis = self.processor.polar_index.get("H")
+        v_axis = self.processor.polar_index.get("V")
+        d_h = cut(h_axis) if h_axis is not None else None
+        d_v = cut(v_axis) if v_axis is not None else None
+        return angles, d_h, d_v, suffix
 
     def on_plane_changed(self, index):
         """根据索引切换图片"""
@@ -90,27 +150,10 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
         # 读取设置中的线条颜色
         horizontal_color, vertical_color, total_color = plot_line_colors()
 
-        # 根据选中的平面确定角度和数据索引
+        # 根据选中的平面取出角度轴与两种极化的数据
         plane_name = self.planeComboBox.currentText()
         try:
-            if plane_idx == 0:  # Phi = 0
-                angles = np.radians(self.processor.theta)
-                phi_idx = np.where(self.processor.phi == 0)[0][0]
-                label_suffix = "(Phi=0)"
-                d_h = self.processor.data_mea_amp[0, 0, freq_idx, :, phi_idx]
-                d_v = self.processor.data_mea_amp[0, 1, freq_idx, :, phi_idx]
-            elif plane_idx == 1:  # Phi = 90
-                angles = np.radians(self.processor.theta)
-                phi_idx = np.where(self.processor.phi == 90)[0][0]
-                label_suffix = "(Phi=90)"
-                d_h = self.processor.data_mea_amp[0, 0, freq_idx, :, phi_idx]
-                d_v = self.processor.data_mea_amp[0, 1, freq_idx, :, phi_idx]
-            else:  # Theta = 90
-                angles = np.radians(self.processor.phi)
-                theta_idx = np.where(self.processor.theta == 90)[0][0]
-                label_suffix = "(Theta=90)"
-                d_h = self.processor.data_mea_amp[0, 0, freq_idx, theta_idx, :]
-                d_v = self.processor.data_mea_amp[0, 1, freq_idx, theta_idx, :]
+            angles_deg, d_h, d_v, label_suffix = self._plane_data(plane_idx, freq_idx)
         except IndexError:
             # 数据中不存在所选切面（如 phi 中没有 0/90 或 theta 中没有 90），
             # 弹出与导出失败同样的提示并中止绘制
@@ -122,8 +165,10 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
             self.canvas.draw()  # ax 已被 clear，重绘以刷新画布
             return
 
+        angles = np.radians(angles_deg)
+
         # 绘制
-        if self.checkBoxHori.isChecked():
+        if self.checkBoxHori.isChecked() and d_h is not None:
             self.ax.plot(
                 angles,
                 d_h,
@@ -133,7 +178,7 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
             )
             has_plot = True
 
-        if self.checkBoxVert.isChecked():
+        if self.checkBoxVert.isChecked() and d_v is not None:
             self.ax.plot(
                 angles,
                 d_v,
@@ -144,7 +189,7 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
             )
             has_plot = True
 
-        if self.checkBoxTotal.isChecked():
+        if self.checkBoxTotal.isChecked() and d_h is not None and d_v is not None:
             gain_total = 10 * np.log10(10 ** (d_h / 10) + 10 ** (d_v / 10))
             self.ax.plot(
                 angles,
@@ -217,27 +262,7 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
 
         plane_name = self.planeComboBox.currentText()
         try:
-            if plane_idx == 0:
-                default_name += "_Phi0"
-                angles_deg = self.processor.theta
-                phi_idx = np.where(self.processor.phi == 0)[0][0]
-                d_h = self.processor.data_mea_amp[0, 0, freq_idx, :, phi_idx]
-                d_v = self.processor.data_mea_amp[0, 1, freq_idx, :, phi_idx]
-                angle_col = "Theta(deg)"
-            elif plane_idx == 1:
-                default_name += "_Phi90"
-                angles_deg = self.processor.theta
-                phi_idx = np.where(self.processor.phi == 90)[0][0]
-                d_h = self.processor.data_mea_amp[0, 0, freq_idx, :, phi_idx]
-                d_v = self.processor.data_mea_amp[0, 1, freq_idx, :, phi_idx]
-                angle_col = "Theta(deg)"
-            else:
-                default_name += "_Theta90"
-                angles_deg = self.processor.phi
-                theta_idx = np.where(self.processor.theta == 90)[0][0]
-                d_h = self.processor.data_mea_amp[0, 0, freq_idx, theta_idx, :]
-                d_v = self.processor.data_mea_amp[0, 1, freq_idx, theta_idx, :]
-                angle_col = "Phi(deg)"
+            angles_deg, d_h, d_v, suffix = self._plane_data(plane_idx, freq_idx)
         except IndexError:
             # 数据中不存在所选切面，弹出与导出失败同样的提示并中止导出
             show_export_feedback(
@@ -247,15 +272,18 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
             )
             return
 
+        default_name += "_" + suffix.strip("()").replace("=", "")
+        angle_col = "Phi(deg)" if plane_idx == 2 else "Theta(deg)"
+
         data_dict = {angle_col: angles_deg}
 
-        if self.checkBoxHori.isChecked():
+        if self.checkBoxHori.isChecked() and d_h is not None:
             default_name += "_H"
             data_dict["RealizedGainHorizontal(dBi)"] = d_h
-        if self.checkBoxVert.isChecked():
+        if self.checkBoxVert.isChecked() and d_v is not None:
             default_name += "_V"
             data_dict["RealizedGainVertical(dBi)"] = d_v
-        if self.checkBoxTotal.isChecked():
+        if self.checkBoxTotal.isChecked() and d_h is not None and d_v is not None:
             default_name += "_Tot"
             gain_total = 10 * np.log10(10 ** (d_h / 10) + 10 ** (d_v / 10))
             data_dict["RealizedGainTotal(dBi)"] = gain_total

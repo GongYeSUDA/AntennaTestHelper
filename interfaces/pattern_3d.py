@@ -13,6 +13,7 @@ from chart_utils import (
     show_export_feedback,
 )
 from data_processor import DataProcessor
+from fast_combo import install_fast_combobox
 from ui_analysis_3dpattern_interface import Ui_Analysis3DPatternInterface
 
 
@@ -21,6 +22,8 @@ class Analysis3DPatternInterface(QWidget, Ui_Analysis3DPatternInterface):
         super().__init__(parent=parent)
         self.setupUi(self)
         self.processor = processor
+        # 频点列表可能很长：给下拉列表装上缓存与批量填充优化
+        install_fast_combobox(self.freqComboBox)
 
         # 设置复选框互斥
         self.buttonGroup = QButtonGroup(self)
@@ -49,8 +52,9 @@ class Analysis3DPatternInterface(QWidget, Ui_Analysis3DPatternInterface):
     def refresh_comboboxes(self):
         """当文件加载后，更新下拉列表、极化选项并启用按钮"""
         if self.processor.freq is not None:
-            self.freqComboBox.clear()
-            self.freqComboBox.addItems([str(f) for f in self.processor.freq])
+            self.freqComboBox.setItemsFast(self.processor.freq_labels)
+            # 后台分块预建菜单，首次展开下拉时无需等待
+            self.freqComboBox.prewarmMenu()
             # 启用绘制按钮
             self.plotButton.setEnabled(True)
         self.apply_polar_options()

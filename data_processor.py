@@ -16,6 +16,8 @@ class DataProcessor:
         self.data_mea_amp = None
         self.data_mea_phase = None
         self.freq = None
+        # 频点下拉文本，加载时只生成一次，供多个页面复用
+        self.freq_labels = []
         self.theta = None
         self.phi = None
         self.polar = None
@@ -40,6 +42,7 @@ class DataProcessor:
         self.data_mea_amp = np.array(self.raw_data["Data_Mea_Amp"])
         self.data_mea_phase = np.array(self.raw_data["Data_Mea_Phase"])
         self.freq = np.array(self.raw_data["Freq"]).flatten().astype(int)
+        self.freq_labels = [str(f) for f in self.freq]
         self.theta = np.array(self.raw_data["Theta"]).flatten().astype(int)
         self.phi = np.array(self.raw_data["Phi"]).flatten().astype(int)
 

@@ -1,5 +1,6 @@
 """主窗口：装配各功能页面、初始化导航栏并连线 fileLoaded 信号。"""
 
+from PySide6.QtCore import QTimer
 from qfluentwidgets import FluentIcon as FIF
 from qfluentwidgets import FluentWindow
 
@@ -28,15 +29,20 @@ class Window(FluentWindow):
         self.settingInterface = SettingInterface(self)
 
         self.homeInterface.fileLoaded.connect(self.gainInterface.refresh_comboboxes)
-        self.homeInterface.fileLoaded.connect(self.patternInterface.refresh_comboboxes)
-        self.homeInterface.fileLoaded.connect(self.p3dInterface.refresh_comboboxes)
         self.homeInterface.fileLoaded.connect(self.postInterface.on_data_loaded)
+        # 两个方向图页面的频点列表较重，错开到不同事件循环回合，避免一次信号链阻塞 UI
+        self.homeInterface.fileLoaded.connect(self._refresh_pattern_pages)
 
         # 2. 初始化导航栏
         self.init_navigation()
 
         # 3. 设置窗口大小
         self.resize(900, 700)
+
+    def _refresh_pattern_pages(self):
+        """文件加载后分批刷新两个方向图页面的频点下拉。"""
+        self.patternInterface.refresh_comboboxes()
+        QTimer.singleShot(0, self.p3dInterface.refresh_comboboxes)
 
     def init_navigation(self):
         # 使用 addSubInterface 将页面添加到侧边导航栏

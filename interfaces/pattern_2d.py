@@ -104,29 +104,64 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
         标签决定，未测量的极化返回 None。切面不存在时抛出 IndexError。
         """
         amp = self.processor.data_mea_amp
+        h_axis = self.processor.polar_index.get("H")
+        v_axis = self.processor.polar_index.get("V")
+
+        def cut(theta_idx, phi_idx):
+            d_h = (
+                amp[0, h_axis, freq_idx, theta_idx, phi_idx]
+                if h_axis is not None
+                else None
+            )
+            d_v = (
+                amp[0, v_axis, freq_idx, theta_idx, phi_idx]
+                if v_axis is not None
+                else None
+            )
+            return d_h, d_v
+
         if plane_idx == 0:  # Phi = 0
             cut_idx = np.where(self.processor.phi == 0)[0][0]
             angles = self.processor.theta
             suffix = "(Phi=0)"
-            theta_idx, phi_idx = slice(None), cut_idx
+            d_h, d_v = cut(slice(None), cut_idx)
         elif plane_idx == 1:  # Phi = 90
             cut_idx = np.where(self.processor.phi == 90)[0][0]
             angles = self.processor.theta
             suffix = "(Phi=90)"
-            theta_idx, phi_idx = slice(None), cut_idx
+            d_h, d_v = cut(slice(None), cut_idx)
         else:  # Theta = 90
-            cut_idx = np.where(self.processor.theta == 90)[0][0]
-            angles = self.processor.phi
+            theta90 = np.where(self.processor.theta == 90)[0]
+            if theta90.size == 0:
+                raise IndexError("theta 中没有 90°")
+            phi = self.processor.phi
+            angles = phi
+            d_h, d_v = cut(theta90[0], slice(None))
             suffix = "(Theta=90)"
-            theta_idx, phi_idx = cut_idx, slice(None)
 
-        def cut(polar_axis):
-            return amp[0, polar_axis, freq_idx, theta_idx, phi_idx]
+            # EMT 文件里 phi 常只测 0~180（半圈），只取 theta=90 只能画出半个方向图。
+            # 按 3D 图的坐标约定 X=r*sin(theta)*cos(phi)、Y=r*sin(theta)*sin(phi)，
+            # (theta=90, phi) 与 (theta=-90, phi) 对应的方位角分别是 phi 与 phi+180，
+            # 因此把相对的 theta=-90（或 270°）切面拼上去即可得到完整的 0~360° 圆周。
+            if phi.size > 1 and (phi[-1] - phi[0]) < 359:
+                opposite = np.where(
+                    (self.processor.theta == -90) | (self.processor.theta == 270)
+                )[0]
+                if opposite.size:
+                    h2, v2 = cut(opposite[0], slice(None))
+                    second_angles = phi + 180
+                    # 两段在 180° 处重合，去掉第二段的起点，避免极坐标出现径向直线
+                    if np.isclose(second_angles[0], phi[-1]):
+                        second_angles = second_angles[1:]
+                        h2 = h2[1:]
+                        if v2 is not None:
+                            v2 = v2[1:]
+                    angles = np.concatenate([phi, second_angles])
+                    if d_h is not None:
+                        d_h = np.concatenate([d_h, h2])
+                    if d_v is not None:
+                        d_v = np.concatenate([d_v, v2])
 
-        h_axis = self.processor.polar_index.get("H")
-        v_axis = self.processor.polar_index.get("V")
-        d_h = cut(h_axis) if h_axis is not None else None
-        d_v = cut(v_axis) if v_axis is not None else None
         return angles, d_h, d_v, suffix
 
     def on_plane_changed(self, index):

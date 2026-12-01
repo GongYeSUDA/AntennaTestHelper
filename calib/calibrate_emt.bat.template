@@ -1,0 +1,90 @@
+@echo off
+title EMT Calibration - Apply .cal Difference
+setlocal
+
+rem Replace __PYTHON_PATH__ with the absolute path of your Python interpreter.
+set "PY=__PYTHON_PATH__"
+set "SCRIPT=%~dp0calibrate_emt.py"
+
+echo ============================================================
+echo   EMT calibration: compensate amplitude with .cal difference
+echo ============================================================
+echo.
+
+if not exist "%PY%" (
+    echo ERROR: Python interpreter not found:
+    echo   %PY%
+    goto finish
+)
+if not exist "%SCRIPT%" (
+    echo ERROR: Python script not found:
+    echo   %SCRIPT%
+    goto finish
+)
+
+rem --- Step 1: the .EMT file is normally supplied by drag and drop ---
+set "EMT_FILE=%~1"
+if not defined EMT_FILE (
+    echo Drag and drop the .EMT file onto this batch file, or paste its path below.
+    set /p "EMT_FILE=EMT file path: "
+)
+if not defined EMT_FILE (
+    echo ERROR: no EMT file was provided.
+    goto finish
+)
+set "EMT_FILE=%EMT_FILE:"=%"
+if not exist "%EMT_FILE%" (
+    echo ERROR: EMT file not found: %EMT_FILE%
+    goto finish
+)
+
+rem --- Step 2: original calibration file ---
+echo.
+echo Drag and drop the ORIGINAL .cal file into this window, then press Enter.
+set /p "ORIG_CAL=Original .cal file: "
+if not defined ORIG_CAL (
+    echo ERROR: no original .cal file was provided.
+    goto finish
+)
+set "ORIG_CAL=%ORIG_CAL:"=%"
+if not exist "%ORIG_CAL%" (
+    echo ERROR: original .cal file not found: %ORIG_CAL%
+    goto finish
+)
+
+rem --- Step 3: target calibration file ---
+echo.
+echo Drag and drop the TARGET .cal file into this window, then press Enter.
+set /p "TARGET_CAL=Target .cal file: "
+if not defined TARGET_CAL (
+    echo ERROR: no target .cal file was provided.
+    goto finish
+)
+set "TARGET_CAL=%TARGET_CAL:"=%"
+if not exist "%TARGET_CAL%" (
+    echo ERROR: target .cal file not found: %TARGET_CAL%
+    goto finish
+)
+
+rem --- Output: <source>_from_<original cal>_to_<target cal><emt extension> ---
+for %%F in ("%EMT_FILE%") do set "OUT_NAME=%%~nF"
+for %%F in ("%ORIG_CAL%") do set "ORIG_NAME=%%~nF"
+for %%F in ("%TARGET_CAL%") do set "TARGET_NAME=%%~nF"
+for %%F in ("%EMT_FILE%") do set "OUT_EXT=%%~xF"
+if not defined OUT_EXT set "OUT_EXT=.emt"
+set "OUT_NAME=%OUT_NAME%_from_%ORIG_NAME%_to_%TARGET_NAME%%OUT_EXT%"
+
+echo.
+echo EMT file  : %EMT_FILE%
+echo Original  : %ORIG_CAL%
+echo Target    : %TARGET_CAL%
+echo Output    : %OUT_NAME%  (in the EMT file's folder)
+echo.
+echo Running calibration, please wait...
+echo.
+"%PY%" "%SCRIPT%" "%EMT_FILE%" "%ORIG_CAL%" "%TARGET_CAL%"
+
+:finish
+echo.
+pause
+endlocal

@@ -11,6 +11,8 @@ release/
 _pyorg313/
 
 *.exe
+*.bat
+*.cal
 
 assets/*.log
 

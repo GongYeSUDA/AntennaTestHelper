@@ -2,13 +2,34 @@
 
 import os
 
-import matplotlib.pyplot as plt
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
+from PySide6.QtWidgets import QVBoxLayout
 from qfluentwidgets import InfoBar, InfoBarPosition
 
 from app_config import DEFAULT_OUTPUT_DIR, cfg
 from data_processor import DataProcessor
+
+
+def create_canvas(container, projection=None, figsize=(5, 4), dpi=100):
+    """在容器里按需创建 Matplotlib 画布，返回 (figure, ax, canvas)。
+
+    matplotlib 只在首次调用时导入，避免拖慢程序启动。
+    """
+    from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+    from matplotlib.figure import Figure
+
+    figure = Figure(figsize=figsize, dpi=dpi)
+    if projection:
+        ax = figure.add_subplot(111, projection=projection)
+    else:
+        ax = figure.add_subplot(111)
+
+    canvas = FigureCanvasQTAgg(figure)
+    layout = QVBoxLayout(container)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.addWidget(canvas)
+    return figure, ax, canvas
 
 
 def blend_color(color: QColor, target: QColor, ratio: float) -> QColor:
@@ -36,7 +57,10 @@ def plot_line_colors():
 
 def plot_colormap():
     """3D 曲面固定使用内置 managua 反转配色，不受设置影响"""
-    return plt.get_cmap("managua_r")
+    # 用 colormaps 注册表而非 pyplot，避免为了取配色导入 pyplot
+    from matplotlib import colormaps
+
+    return colormaps["managua_r"]
 
 
 def resolve_output_dir() -> str:

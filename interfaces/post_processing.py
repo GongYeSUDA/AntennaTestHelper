@@ -3,15 +3,14 @@
 import csv
 import os
 
-import matplotlib.pyplot as plt
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QButtonGroup, QFileDialog, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QButtonGroup, QFileDialog, QWidget
 
 import antenna_math
 from chart_utils import (
     auto_save_chart,
     chart_base_name,
+    create_canvas,
     plot_line_colors,
     show_export_feedback,
 )
@@ -36,12 +35,10 @@ class PostProcessingInterface(QWidget, Ui_PostProcessingInterface):
         self.buttonGroup.setExclusive(True)
         self.checkBoxGain.setChecked(True)
 
-        # 布局 Matplotlib
-        self.figure, self.ax = plt.subplots(figsize=(5, 4), dpi=100)
-        self.canvas = FigureCanvas(self.figure)
-        layout = QVBoxLayout(self.chartContainer)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.canvas)
+        # Matplotlib 画布在首次绘制时才创建（启动阶段不导入 matplotlib）
+        self.figure = None
+        self.ax = None
+        self.canvas = None
 
         # S1P 数据缓存（频率为 MHz，gamma2 = |Γ|²）
         self.s1p_freq = None
@@ -58,6 +55,12 @@ class PostProcessingInterface(QWidget, Ui_PostProcessingInterface):
         self.openS1PButton.clicked.connect(self.on_open_s1p)
         self.S1PPathLineEdit.editingFinished.connect(self.on_s1p_path_edited)
         self.checkBoxNoS1P.stateChanged.connect(self.on_no_s1p_changed)
+
+    def _ensure_canvas(self):
+        """首次绘制时创建画布，避免启动阶段导入 matplotlib"""
+        if self.canvas is None:
+            self.figure, self.ax, self.canvas = create_canvas(self.chartContainer)
+        return self.canvas
 
     def on_no_s1p_changed(self, state):
         """勾选“视RealizedGain为Gain”后，S1P 文本框与浏览按钮失效"""
@@ -126,6 +129,7 @@ class PostProcessingInterface(QWidget, Ui_PostProcessingInterface):
         if not self.processor.supports_total:
             print("提示: 文件中只测量了一种极化，按单极化数据计算")
 
+        self._ensure_canvas()
         self.ax.clear()
         horizontal_color, vertical_color, total_color = plot_line_colors()
 

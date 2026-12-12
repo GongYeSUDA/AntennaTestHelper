@@ -3,13 +3,16 @@
 import csv
 import os
 
-import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QWidget
 
-from chart_utils import auto_save_chart, chart_base_name, plot_line_colors
+from chart_utils import (
+    auto_save_chart,
+    chart_base_name,
+    create_canvas,
+    plot_line_colors,
+)
 from data_processor import DataProcessor
 from ui_analysis_gain_interface import Ui_AnalysisGainInterface
 
@@ -23,12 +26,11 @@ class AnalysisGainInterface(QWidget, Ui_AnalysisGainInterface):
         # 默认勾选 checkBoxTotal
         self.checkBoxTotal.setChecked(True)
 
-        # 布局 Matplotlib
-        self.figure, self.ax = plt.subplots(figsize=(5, 4), dpi=100)
-        self.canvas = FigureCanvas(self.figure)
-        layout = QVBoxLayout(self.chartContainer)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.canvas)
+        # Matplotlib 画布在首次绘制时才创建（启动阶段不导入 matplotlib）
+        self.figure = None
+        self.ax = None
+        self.canvas = None
+
         # 初始状态下禁用绘制按钮
         self.plotButton.setEnabled(False)
         self.plotButton.clicked.connect(self.update_plot)
@@ -38,6 +40,12 @@ class AnalysisGainInterface(QWidget, Ui_AnalysisGainInterface):
 
         # 连接 checkBoxMax 信号
         self.checkBoxMax.stateChanged.connect(self.on_max_checkbox_changed)
+
+    def _ensure_canvas(self):
+        """首次绘制时创建画布，避免启动阶段导入 matplotlib"""
+        if self.canvas is None:
+            self.figure, self.ax, self.canvas = create_canvas(self.chartContainer)
+        return self.canvas
 
     def on_max_checkbox_changed(self, state):
         is_checked = state == Qt.Checked.value or state == Qt.Checked
@@ -101,6 +109,7 @@ class AnalysisGainInterface(QWidget, Ui_AnalysisGainInterface):
         else:
             title_suffix = "(Max Gain over all directions)"
 
+        self._ensure_canvas()
         self.ax.clear()
         has_plot = False
         # 读取设置中的线条颜色

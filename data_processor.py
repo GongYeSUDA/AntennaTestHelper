@@ -3,7 +3,6 @@
 import os
 
 import numpy as np
-import scipy.io
 
 POLAR_H = "H"
 POLAR_V = "V"
@@ -28,6 +27,9 @@ class DataProcessor:
         """加载 .mat 文件并返回基本信息列表"""
         if not os.path.exists(file_path):
             raise FileNotFoundError(f"文件不存在: {file_path}")
+
+        # 仅加载文件时才需要 scipy，避免拖慢程序启动
+        import scipy.io
 
         self.file_path = file_path
         # 加载数据

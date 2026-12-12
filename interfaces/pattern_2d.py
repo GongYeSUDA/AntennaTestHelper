@@ -3,14 +3,13 @@
 import csv
 import os
 
-import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
-from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFileDialog, QWidget
 
 from chart_utils import (
     auto_save_chart,
     chart_base_name,
+    create_canvas,
     plot_line_colors,
     show_export_feedback,
 )
@@ -45,13 +44,10 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
         # 默认勾选 checkBoxTotal
         self.checkBoxTotal.setChecked(True)
 
-        # 布局 Matplotlib (极坐标)
-        self.figure = plt.figure(figsize=(5, 4), dpi=100)
-        self.ax = self.figure.add_subplot(111, projection="polar")
-        self.canvas = FigureCanvas(self.figure)
-        layout = QVBoxLayout(self.chartContainer)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.canvas)
+        # Matplotlib 画布在首次绘制时才创建（启动阶段不导入 matplotlib）
+        self.figure = None
+        self.ax = None
+        self.canvas = None
 
         # 初始状态下禁用绘制按钮
         self.plotButton.setEnabled(False)
@@ -59,6 +55,14 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
         self.chartContainer.setEnabled(False)
         self.csvButton.setEnabled(False)
         self.csvButton.clicked.connect(self.export_csv)
+
+    def _ensure_canvas(self):
+        """首次绘制时创建极坐标画布，避免启动阶段导入 matplotlib"""
+        if self.canvas is None:
+            self.figure, self.ax, self.canvas = create_canvas(
+                self.chartContainer, projection="polar"
+            )
+        return self.canvas
 
     def refresh_comboboxes(self):
         """当文件加载后，更新下拉列表、极化选项并启用按钮"""
@@ -184,6 +188,7 @@ class AnalysisPatternInterface(QWidget, Ui_AnalysisPatternInterface):
             return
         plane_idx = self.planeComboBox.currentIndex()
 
+        self._ensure_canvas()
         self.ax.clear()
         has_plot = False
         # 读取设置中的线条颜色

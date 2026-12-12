@@ -1,14 +1,12 @@
 """3D 方向图页面：插值后的三维辐射曲面绘制与图片导出。"""
 
-import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
-from PySide6.QtWidgets import QButtonGroup, QVBoxLayout, QWidget
-from scipy.interpolate import RectBivariateSpline
+from PySide6.QtWidgets import QButtonGroup, QWidget
 
 from chart_utils import (
     auto_save_chart,
     chart_base_name,
+    create_canvas,
     plot_colormap,
     show_export_feedback,
 )
@@ -35,19 +33,24 @@ class Analysis3DPatternInterface(QWidget, Ui_Analysis3DPatternInterface):
         # 默认勾选 checkBoxTotal
         self.checkBoxTotal.setChecked(True)
 
-        # 布局 Matplotlib (3D)
-        self.figure = plt.figure(figsize=(5, 4), dpi=100)
-        self.ax = self.figure.add_subplot(projection="3d")
-        self.canvas = FigureCanvas(self.figure)
-        layout = QVBoxLayout(self.chartContainer)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(self.canvas)
+        # Matplotlib 画布在首次绘制时才创建（启动阶段不导入 matplotlib）
+        self.figure = None
+        self.ax = None
+        self.canvas = None
 
         self.colorbar = None
 
         # 初始状态下禁用绘制按钮
         self.plotButton.setEnabled(False)
         self.plotButton.clicked.connect(self.update_plot)
+
+    def _ensure_canvas(self):
+        """首次绘制时创建 3D 画布，避免启动阶段导入 matplotlib"""
+        if self.canvas is None:
+            self.figure, self.ax, self.canvas = create_canvas(
+                self.chartContainer, projection="3d"
+            )
+        return self.canvas
 
     def refresh_comboboxes(self):
         """当文件加载后，更新下拉列表、极化选项并启用按钮"""
@@ -92,6 +95,7 @@ class Analysis3DPatternInterface(QWidget, Ui_Analysis3DPatternInterface):
         if freq_idx < 0:
             return
 
+        self._ensure_canvas()
         self.figure.clear()
         self.ax = self.figure.add_subplot(111, projection="3d")
 
@@ -123,6 +127,11 @@ class Analysis3DPatternInterface(QWidget, Ui_Analysis3DPatternInterface):
 
     def _plot_3d_pattern(self, freq_idx):
         """根据当前选中系列绘制 3D 方向图，数据不满足插值条件时抛出异常"""
+        # 插值相关模块只在真正画图时才导入，避免拖慢程序启动
+        from matplotlib.cm import ScalarMappable
+        from matplotlib.colors import Normalize
+        from scipy.interpolate import RectBivariateSpline
+
         # 极化层索引由文件中的 polar 标签决定，未测量的极化为 None
         amp = self.processor.data_mea_amp
         h_axis = self.processor.polar_index.get("H")
@@ -176,8 +185,8 @@ class Analysis3DPatternInterface(QWidget, Ui_Analysis3DPatternInterface):
         Z = r * np.cos(theta_grid)
 
         # 5. 颜色映射（固定 managua 反转配色）
-        norm = plt.Normalize(vmin=np.min(data_interp), vmax=np.max(data_interp))
-        mappable = plt.cm.ScalarMappable(norm=norm, cmap=plot_colormap())
+        norm = Normalize(vmin=np.min(data_interp), vmax=np.max(data_interp))
+        mappable = ScalarMappable(norm=norm, cmap=plot_colormap())
         colors = mappable.to_rgba(data_interp)
 
         # 6. 绘图
